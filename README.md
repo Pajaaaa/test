@@ -1,4 +1,4 @@
-# Můj sklad
+# Můj sklad součástek
 
 Jednoduchá lokální evidence skladových položek. Umožňuje přidávání, úpravy, mazání a hledání. Data se ukládají do souboru `sklad.db` ve stejné složce.
 
