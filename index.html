@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Můj sklad</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #1d2939; background: #f5f7fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #143b50; color: white; padding: 28px max(24px, calc((100vw - 1100px)/2)); }
+    header h1 { margin: 0; font-size: 29px; }
+    header p { margin: 5px 0 0; color: #c8dce6; }
+    main { max-width: 1100px; margin: 30px auto; padding: 0 20px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+    .summary { color: #586575; }
+    button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid #cbd5df; background: white; color: #24384a; padding: 9px 14px; }
+    button:hover { background: #eef4f7; }
+    button.primary { color: white; background: #087e88; border-color: #087e88; font-weight: 600; }
+    button.primary:hover { background: #066872; }
+    button.danger { color: #b42318; }
+    input, textarea { font: inherit; width: 100%; border: 1px solid #cbd5df; border-radius: 8px; padding: 10px 12px; background: white; }
+    input:focus, textarea:focus { outline: 2px solid #71c6ce; border-color: #087e88; }
+    #search { max-width: 320px; }
+    .card { background: white; border: 1px solid #e2e8ee; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 8px #172e4110; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #f0f4f7; color: #546576; text-align: left; font-size: 13px; font-weight: 650; }
+    td, th { padding: 14px 16px; border-bottom: 1px solid #e8edf1; }
+    tr:last-child td { border-bottom: 0; }
+    .item-name { font-weight: 650; }
+    .muted { color: #6b7785; font-size: 13px; }
+    .actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .actions button { padding: 6px 9px; font-size: 13px; }
+    .empty { text-align: center; padding: 55px 20px; color: #657585; }
+    dialog { width: min(95vw, 550px); border: 0; border-radius: 14px; padding: 0; box-shadow: 0 20px 65px #15263855; }
+    dialog::backdrop { background: #10273599; }
+    .dialog-body { padding: 25px; }
+    .dialog-body h2 { margin: 0 0 20px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+    label { display: block; font-weight: 600; font-size: 14px; }
+    label input, label textarea { margin-top: 6px; font-weight: 400; }
+    .wide { grid-column: 1 / -1; }
+    textarea { resize: vertical; min-height: 75px; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 22px; }
+    .error { color: #b42318; min-height: 20px; margin-top: 10px; }
+    @media (max-width: 700px) { .card { overflow-x: auto; } table { min-width: 660px; } .toolbar { align-items: stretch; } #search { max-width: none; flex: 1 1 100%; } }
+  </style>
+</head>
+<body>
+  <header><h1>Můj sklad</h1><p>Jednoduchá evidence skladových položek</p></header>
+  <main>
+    <div class="toolbar">
+      <div class="summary" id="summary">Načítání…</div>
+      <input id="search" type="search" placeholder="Hledat název, kód nebo umístění" aria-label="Hledat položky">
+      <button class="primary" id="add">+ Přidat položku</button>
+    </div>
+    <div class="card"><table><thead><tr><th>Položka</th><th>Kód</th><th>Množství</th><th>Umístění</th><th>Poznámka</th><th></th></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty" hidden>Žádné položky. Začněte tlačítkem „Přidat položku“.</div></div>
+  </main>
+  <dialog id="editor"><form id="form" class="dialog-body">
+    <h2 id="form-title">Přidat položku</h2>
+    <div class="grid">
+      <label class="wide">Název *<input name="name" maxlength="120" required autofocus></label>
+      <label>Kód / SKU<input name="sku" maxlength="80"></label>
+      <label>Umístění<input name="location" maxlength="100"></label>
+      <label>Množství *<input name="quantity" type="number" min="0" max="1000000000" step="1" value="0" required></label>
+      <label>Jednotka<input name="unit" maxlength="20" value="ks"></label>
+      <label class="wide">Poznámka<textarea name="note" maxlength="500"></textarea></label>
+    </div>
+    <div class="error" id="error" role="alert"></div>
+    <div class="dialog-actions"><button type="button" id="cancel">Zrušit</button><button class="primary" type="submit" id="save">Uložit</button></div>
+  </form></dialog>
+  <script>
+    const rows = document.querySelector('#rows');
+    const empty = document.querySelector('#empty');
+    const summary = document.querySelector('#summary');
+    const search = document.querySelector('#search');
+    const dialog = document.querySelector('#editor');
+    const form = document.querySelector('#form');
+    const error = document.querySelector('#error');
+    let items = [];
+    let editing = null;
+
+    async function request(url, options) {
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Operace se nezdařila.');
+      return data;
+    }
+    async function load() {
+      try { items = await request('/api/items'); render(); }
+      catch (e) { summary.textContent = 'Nepodařilo se načíst položky: ' + e.message; }
+    }
+    function cell(row, value, className = '') {
+      const td = document.createElement('td');
+      td.textContent = value || '—';
+      if (className) td.className = className;
+      row.append(td);
+      return td;
+    }
+    function render() {
+      const query = search.value.trim().toLocaleLowerCase('cs');
+      const visible = items.filter(item => [item.name, item.sku, item.location, item.note].some(value => value.toLocaleLowerCase('cs').includes(query)));
+      summary.textContent = `Položek ve skladu: ${items.length}`;
+      rows.replaceChildren();
+      empty.hidden = visible.length > 0;
+      empty.textContent = query ? 'Žádné položky neodpovídají hledání.' : 'Žádné položky. Začněte tlačítkem „Přidat položku“.';
+      for (const item of visible) {
+        const row = document.createElement('tr');
+        cell(row, item.name, 'item-name');
+        cell(row, item.sku, 'muted');
+        cell(row, `${item.quantity} ${item.unit}`);
+        cell(row, item.location);
+        cell(row, item.note, 'muted');
+        const actions = document.createElement('td');
+        actions.className = 'actions';
+        const edit = document.createElement('button'); edit.textContent = 'Upravit'; edit.onclick = () => openEditor(item);
+        const remove = document.createElement('button'); remove.textContent = 'Smazat'; remove.className = 'danger'; remove.onclick = () => deleteItem(item);
+        actions.append(edit, remove); row.append(actions); rows.append(row);
+      }
+    }
+    function openEditor(item = null) {
+      editing = item?.id ?? null;
+      form.reset(); error.textContent = '';
+      document.querySelector('#form-title').textContent = item ? 'Upravit položku' : 'Přidat položku';
+      if (item) for (const key of ['name', 'sku', 'quantity', 'unit', 'location', 'note']) form.elements[key].value = item[key];
+      dialog.showModal();
+      form.elements.name.focus();
+    }
+    async function deleteItem(item) {
+      if (!confirm(`Opravdu smazat položku „${item.name}“?`)) return;
+      try { await request(`/api/items/${item.id}`, {method: 'DELETE'}); await load(); }
+      catch (e) { alert(e.message); }
+    }
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form));
+      data.quantity = Number(data.quantity);
+      document.querySelector('#save').disabled = true;
+      error.textContent = '';
+      try {
+        await request(editing === null ? '/api/items' : `/api/items/${editing}`, {
+          method: editing === null ? 'POST' : 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)
+        });
+        dialog.close(); await load();
+      } catch (e) { error.textContent = e.message; }
+      finally { document.querySelector('#save').disabled = false; }
+    });
+    document.querySelector('#add').onclick = () => openEditor();
+    document.querySelector('#cancel').onclick = () => dialog.close();
+    search.addEventListener('input', render);
+    load();
+  </script>
+</body>
+</html>
