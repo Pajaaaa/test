@@ -10,4 +10,5 @@ Jednoduchá lokální evidence skladových položek. Umožňuje přidávání, �
 
 Ukončení: `Ctrl+C`. Pro zálohu zkopírujte soubor `sklad.db`, když je aplikace vypnutá.
 
-Ukázková data lze vložit příkazem `python seed_demo.py`.
+Ukázková data lze vložit příkazem `python seed_demo.py`. Pozor: položky se shodným
+kódem (SKU) tento příkaz přepíše, ostatní položky nechá bez změny.

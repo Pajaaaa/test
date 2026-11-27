@@ -81,9 +81,14 @@
     let editing = null;
 
     async function request(url, options) {
-      const response = await fetch(url, options);
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Operace se nezdařila.');
+      let response;
+      try { response = await fetch(url, options); }
+      catch { throw new Error('Server neodpovídá. Běží ještě „python server.py“?'); }
+      const text = await response.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+      if (!response.ok) throw new Error(data?.error || `Server odpověděl chybou ${response.status}.`);
+      if (data === null) throw new Error('Server vrátil neplatnou odpověď.');
       return data;
     }
     async function load() {
@@ -100,13 +105,21 @@
     function render() {
       const query = search.value.trim().toLocaleLowerCase('cs');
       const visible = items.filter(item => [item.name, item.sku, item.location, item.note].some(value => value.toLocaleLowerCase('cs').includes(query)));
-      summary.textContent = `Položek ve skladu: ${items.length}`;
+      summary.textContent = query
+        ? `Nalezeno: ${visible.length} z ${items.length}`
+        : `Položek ve skladu: ${items.length}`;
       rows.replaceChildren();
       empty.hidden = visible.length > 0;
       empty.textContent = query ? 'Žádné položky neodpovídají hledání.' : 'Žádné položky. Začněte tlačítkem „Přidat položku“.';
       for (const item of visible) {
         const row = document.createElement('tr');
-        cell(row, item.name, 'item-name');
+        const nameCell = cell(row, item.name, 'item-name');
+        if (item.updated_at) {
+          const stamp = document.createElement('div');
+          stamp.className = 'muted';
+          stamp.textContent = 'Změněno ' + item.updated_at;
+          nameCell.append(stamp);
+        }
         cell(row, item.sku, 'muted');
         cell(row, `${item.quantity} ${item.unit}`);
         cell(row, item.location);
@@ -134,7 +147,7 @@
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const data = Object.fromEntries(new FormData(form));
-      data.quantity = Number(data.quantity);
+      data.quantity = data.quantity === '' ? NaN : Number(data.quantity);
       document.querySelector('#save').disabled = true;
       error.textContent = '';
       try {

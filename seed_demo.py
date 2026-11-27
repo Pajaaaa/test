@@ -23,9 +23,11 @@ if __name__ == "__main__":
         for name, sku, quantity, unit, location, note in SAMPLES:
             existing = db.execute("SELECT id FROM items WHERE sku = ?", (sku,)).fetchone()
             if existing:
-                db.execute("""UPDATE items SET name=?, quantity=?, unit=?, location=?, note=?
-                    WHERE id=?""", (name, quantity, unit, location, note, existing["id"]))
+                db.execute("""UPDATE items SET name=?, quantity=?, unit=?, location=?, note=?,
+                    updated_at=? WHERE id=?""",
+                    (name, quantity, unit, location, note, server.now(), existing["id"]))
             else:
-                db.execute("""INSERT INTO items (name, sku, quantity, unit, location, note)
-                    VALUES (?, ?, ?, ?, ?, ?)""", (name, sku, quantity, unit, location, note))
+                db.execute("""INSERT INTO items (name, sku, quantity, unit, location, note, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (name, sku, quantity, unit, location, note, server.now()))
         print(f"Ukázkové položky připraveny: {len(SAMPLES)}")
